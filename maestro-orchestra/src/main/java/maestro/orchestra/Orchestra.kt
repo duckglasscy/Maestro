@@ -370,6 +370,12 @@ class Orchestra(
             jsEngine.close()
         }
         jsEngine = jsEngineFactory(config)
+        artifactsDir?.let { dir ->
+            val abs = dir.toAbsolutePath().normalize().toString()
+            val shots = dir.resolve(BundleLayout.TAKE_SCREENSHOT_DIR).toAbsolutePath().normalize().toString()
+            jsEngine.putEnv("MAESTRO_ARTIFACTS_DIR", abs)
+            jsEngine.putEnv("MAESTRO_SCREENSHOT_DIR", shots)
+        }
     }
 
     private suspend fun initAndroidChromeDevTools(config: MaestroConfig?) {
