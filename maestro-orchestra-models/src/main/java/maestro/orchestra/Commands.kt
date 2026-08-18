@@ -69,10 +69,13 @@ data class SwipeCommand(
     val direction: SwipeDirection? = null,
     val startPoint: Point? = null,
     val endPoint: Point? = null,
+    val startPointExpression: String? = null,
+    val endPointExpression: String? = null,
     val elementSelector: ElementSelector? = null,
     val startRelative: String? = null,
     val endRelative: String? = null,
     val duration: Long = DEFAULT_DURATION_IN_MILLIS,
+    val durationExpression: String? = null,
     val waitToSettleTimeoutMs: Int? = null,
     val relativePoint: String? = null, // element-relative start within swipe.from
     override val label: String? = null,
@@ -86,26 +89,70 @@ data class SwipeCommand(
                 "Swiping in $direction direction on ${elementSelector.description()}$pointInfo"
             }
             direction != null -> {
-                "Swiping in $direction direction in $duration ms"
+                "Swiping in $direction direction in ${durationExpression ?: duration} ms"
             }
             startPoint != null && endPoint != null -> {
                 "Swipe from (${startPoint.x},${startPoint.y}) to (${endPoint.x},${endPoint.y}) in $duration ms"
             }
+            startPointExpression != null && endPointExpression != null -> {
+                "Swipe from ($startPointExpression) to ($endPointExpression) in ${durationExpression ?: duration} ms"
+            }
             startRelative != null && endRelative != null -> {
-                "Swipe from ($startRelative) to ($endRelative) in $duration ms"
+                "Swipe from ($startRelative) to ($endRelative) in ${durationExpression ?: duration} ms"
             }
             else -> "Invalid input to swipe command"
         }
 
     override fun evaluateScripts(jsEngine: JsEngine): SwipeCommand {
+        val evaluatedStartExpression = startPointExpression?.evaluateScripts(jsEngine)
+        val evaluatedEndExpression = endPointExpression?.evaluateScripts(jsEngine)
+        val evaluatedDurationExpression = durationExpression?.evaluateScripts(jsEngine)
+        val evaluatedAbsolutePoints = parseAbsolutePoints(
+            start = evaluatedStartExpression,
+            end = evaluatedEndExpression,
+        )
+        val evaluatedRelativePoints = parseRelativePoints(
+            start = evaluatedStartExpression,
+            end = evaluatedEndExpression,
+        )
         return copy(
+            startPoint = evaluatedAbsolutePoints?.first ?: startPoint,
+            endPoint = evaluatedAbsolutePoints?.second ?: endPoint,
+            startPointExpression = evaluatedStartExpression,
+            endPointExpression = evaluatedEndExpression,
             elementSelector = elementSelector?.evaluateScripts(jsEngine),
-            startRelative = startRelative?.evaluateScripts(jsEngine),
-            endRelative = endRelative?.evaluateScripts(jsEngine),
+            startRelative = evaluatedRelativePoints?.first ?: startRelative?.evaluateScripts(jsEngine),
+            endRelative = evaluatedRelativePoints?.second ?: endRelative?.evaluateScripts(jsEngine),
+            duration = evaluatedDurationExpression?.let { parseDurationMillis(it) } ?: duration,
+            durationExpression = evaluatedDurationExpression,
             relativePoint = relativePoint?.evaluateScripts(jsEngine),
             label = label?.evaluateScripts(jsEngine)
         )
     }
+
+    private fun parseAbsolutePoints(start: String?, end: String?): Pair<Point, Point>? {
+        if (start == null || end == null) {
+            return null
+        }
+        if (start.contains("%") || end.contains("%")) {
+            return null
+        }
+        return Pair(parsePoint(start), parsePoint(end))
+    }
+
+    private fun parseRelativePoints(start: String?, end: String?): Pair<String, String>? {
+        if (start == null || end == null) {
+            return null
+        }
+        if (!start.contains("%") || !end.contains("%")) {
+            return null
+        }
+        return start to end
+    }
+
+    private fun parsePoint(value: String): Point = Point.parse(value)
+
+    private fun parseDurationMillis(value: String): Long = Point.parseRoundedLong(value)
 
     companion object {
         private const val DEFAULT_DURATION_IN_MILLIS = 400L

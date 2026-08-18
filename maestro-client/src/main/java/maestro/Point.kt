@@ -41,4 +41,55 @@ data class Point(
     fun distance(other: Point): Float {
         return distance(x, y, other.x, other.y)
     }
+
+    companion object {
+        fun parse(value: String): Point {
+            val (x, y) = parseCoordinates(value)
+            return Point(x, y)
+        }
+
+        fun parseCoordinates(value: String): Pair<Int, Int> {
+            val parts = splitCoordinateParts(value)
+            require(parts.size == 2) {
+                "Expected two comma-separated coordinates. Found: $value"
+            }
+            return parseRoundedInt(parts[0]) to parseRoundedInt(parts[1])
+        }
+
+        fun parseCoordinatesOrNull(value: String): Pair<Int, Int>? {
+            val parts = splitCoordinateParts(value)
+            if (parts.size != 2) {
+                return null
+            }
+            val x = parseRoundedIntOrNull(parts[0]) ?: return null
+            val y = parseRoundedIntOrNull(parts[1]) ?: return null
+            return x to y
+        }
+
+        fun parseRoundedInt(value: String): Int =
+            parseRoundedIntOrNull(value)
+                ?: throw NumberFormatException("Cannot parse number from: '$value'")
+
+        fun parseRoundedLong(value: String): Long =
+            parseRoundedLongOrNull(value)
+                ?: throw NumberFormatException("Cannot parse number from: '$value'")
+
+        fun parseRoundedIntOrNull(value: String): Int? =
+            parseRoundedLongOrNull(value)?.toInt()
+
+        fun parseRoundedLongOrNull(value: String): Long? {
+            val cleaned = value.trim().replace("%", "").replace("_", "").trim()
+            if (cleaned.isEmpty()) {
+                return null
+            }
+            val number = cleaned.toDoubleOrNull() ?: return null
+            return Math.round(number)
+        }
+
+        private fun splitCoordinateParts(value: String): List<String> =
+            value.replace("%", "")
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+    }
 }

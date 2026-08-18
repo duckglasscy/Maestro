@@ -8,11 +8,12 @@ import com.fasterxml.jackson.databind.JsonDeserializer
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import maestro.SwipeDirection
+import maestro.Point
 import maestro.directionValueOfOrNull
 
 @JsonDeserialize(using = YamlSwipeDeserializer::class)
 interface YamlSwipe {
-    val duration: Long
+    val duration: String
     val label: String?
     val optional: Boolean
     val waitToSettleTimeoutMs: Int?
@@ -20,7 +21,7 @@ interface YamlSwipe {
 
 data class YamlSwipeDirection(
     val direction: SwipeDirection,
-    override val duration: Long = DEFAULT_DURATION_IN_MILLIS,
+    override val duration: String = DEFAULT_DURATION_IN_MILLIS.toString(),
     override val label: String? = null,
     override val optional: Boolean,
     override val waitToSettleTimeoutMs: Int? = null,
@@ -29,7 +30,7 @@ data class YamlSwipeDirection(
 data class YamlCoordinateSwipe(
     val start: String,
     val end: String,
-    override val duration: Long = DEFAULT_DURATION_IN_MILLIS,
+    override val duration: String = DEFAULT_DURATION_IN_MILLIS.toString(),
     override val label: String? = null,
     override val optional: Boolean,
     override val waitToSettleTimeoutMs: Int? = null,
@@ -38,7 +39,7 @@ data class YamlCoordinateSwipe(
 data class YamlRelativeCoordinateSwipe(
     val start: String,
     val end: String,
-    override val duration: Long = DEFAULT_DURATION_IN_MILLIS,
+    override val duration: String = DEFAULT_DURATION_IN_MILLIS.toString(),
     override val label: String? = null,
     override val optional: Boolean,
     override val waitToSettleTimeoutMs: Int? = null,
@@ -49,13 +50,13 @@ data class YamlSwipeElement(
     @JsonFormat(with = [JsonFormat.Feature.ACCEPT_CASE_INSENSITIVE_PROPERTIES])
     val direction: SwipeDirection,
     val from: YamlElementSelectorUnion,
-    override val duration: Long = DEFAULT_DURATION_IN_MILLIS,
+    override val duration: String = DEFAULT_DURATION_IN_MILLIS.toString(),
     override val label: String? = null,
     override val optional: Boolean,
     override val waitToSettleTimeoutMs: Int? = null,
 ) : YamlSwipe
 
-private const val DEFAULT_DURATION_IN_MILLIS = 400L
+internal const val DEFAULT_DURATION_IN_MILLIS = 400L
 
 class YamlSwipeDeserializer : JsonDeserializer<YamlSwipe>() {
 
@@ -108,7 +109,7 @@ class YamlSwipeDeserializer : JsonDeserializer<YamlSwipe>() {
 
     private fun resolveCoordinateSwipe(
         root: TreeNode,
-        duration: Long,
+        duration: String,
         label: String?,
         optional: Boolean,
         waitToSettleTimeoutMs: Int?
@@ -117,21 +118,25 @@ class YamlSwipeDeserializer : JsonDeserializer<YamlSwipe>() {
             isRelativeSwipe(root) -> {
                 val start = root.path("start").toString().replace("\"", "")
                 val end = root.path("end").toString().replace("\"", "")
+                val startPoints = Point.parseCoordinatesOrNull(start)
+                val endPoints = Point.parseCoordinatesOrNull(end)
+                if (startPoints == null || endPoints == null) {
+                    return YamlCoordinateSwipe(
+                        start,
+                        end,
+                        duration,
+                        label,
+                        optional,
+                        waitToSettleTimeoutMs = waitToSettleTimeoutMs
+                    )
+                }
                 check(start.contains("%") && end.contains("%")) {
                     "You need to provide start and end coordinates with %, Found: (${start}, ${end})"
                 }
-                val startPoints = start
-                    .replace("%", "")
-                    .split(",")
-                    .map { it.trim().toInt() }
-                val endPoints = end
-                    .replace("%", "")
-                    .split(",")
-                    .map { it.trim().toInt() }
-                check(startPoints[0] in 0..100 && startPoints[1] in 0..100) {
+                check(startPoints.first in 0..100 && startPoints.second in 0..100) {
                     "Invalid start point: $start should be between 0 to 100"
                 }
-                check(endPoints[0] in 0..100 && endPoints[1] in 0..100) {
+                check(endPoints.first in 0..100 && endPoints.second in 0..100) {
                     "Invalid start point: $end should be between 0 to 100"
                 }
 
@@ -159,11 +164,11 @@ class YamlSwipeDeserializer : JsonDeserializer<YamlSwipe>() {
         return root.get("start").toString().contains("%") || root.get("end").toString().contains("%")
     }
 
-    private fun getDuration(root: TreeNode): Long {
+    private fun getDuration(root: TreeNode): String {
         return if (root.path("duration").isMissingNode) {
-            DEFAULT_DURATION_IN_MILLIS
+            DEFAULT_DURATION_IN_MILLIS.toString()
         } else {
-            root.path("duration").toString().replace("\"", "").toLong()
+            root.path("duration").toString().replace("\"", "")
         }
     }
 

@@ -1388,10 +1388,7 @@ class Orchestra(
         val point = command.point
 
         if (point.contains("%")) {
-            val (percentX, percentY) = point
-                .replace("%", "")
-                .split(",")
-                .map { it.trim().toInt() }
+            val (percentX, percentY) = Point.parseCoordinates(point)
 
             if (percentX !in 0..100 || percentY !in 0..100) {
                 throw MaestroException.InvalidCommand("Invalid point: $point")
@@ -1406,10 +1403,7 @@ class Orchestra(
                 waitToSettleTimeoutMs = command.waitToSettleTimeoutMs
             )
         } else {
-            val (x, y) = point.split(",")
-                .map {
-                    it.trim().toInt()
-                }
+            val (x, y) = Point.parseCoordinates(point)
 
             maestro.tap(
                 x = x,

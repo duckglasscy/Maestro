@@ -1,0 +1,6 @@
+appId: com.example.app
+---
+- swipe:
+    start: "17.9966%, 50.4%"
+    end: "10.2%, 10.8%"
+    duration: 3000.6

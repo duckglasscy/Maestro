@@ -161,17 +161,17 @@ class Maestro(
                 swipeDirection != null -> driver.swipe(swipeDirection, duration)
                 startPoint != null && endPoint != null -> driver.swipe(startPoint, endPoint, duration)
                 startRelative != null && endRelative != null -> {
-                    val startPoints = startRelative.replace("%", "")
-                        .split(",").map { it.trim().toInt() }
-                    val startX = deviceInfo.widthGrid * startPoints[0] / 100
-                    val startY = deviceInfo.heightGrid * startPoints[1] / 100
-                    val start = Point(startX, startY)
+                    val (startPercentX, startPercentY) = Point.parseCoordinates(startRelative)
+                    val start = Point(
+                        x = deviceInfo.widthGrid * startPercentX / 100,
+                        y = deviceInfo.heightGrid * startPercentY / 100,
+                    )
 
-                    val endPoints = endRelative.replace("%", "")
-                        .split(",").map { it.trim().toInt() }
-                    val endX = deviceInfo.widthGrid * endPoints[0] / 100
-                    val endY = deviceInfo.heightGrid * endPoints[1] / 100
-                    val end = Point(endX, endY)
+                    val (endPercentX, endPercentY) = Point.parseCoordinates(endRelative)
+                    val end = Point(
+                        x = deviceInfo.widthGrid * endPercentX / 100,
+                        y = deviceInfo.heightGrid * endPercentY / 100,
+                    )
 
                     driver.swipe(start, end, duration)
                 }

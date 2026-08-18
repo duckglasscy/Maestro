@@ -7,6 +7,7 @@ import maestro.ScrollDirection
 import maestro.SwipeDirection
 import maestro.TapRepeat
 import maestro.device.DeviceOrientation
+import maestro.js.GraalJsEngine
 import maestro.orchestra.AddMediaCommand
 import maestro.orchestra.AirplaneValue
 import maestro.orchestra.ApplyConfigurationCommand
@@ -658,6 +659,46 @@ internal class YamlCommandReaderTest {
         assertThat(swipeCommand.relativePoint).isEqualTo("25, 75")
         assertThat(swipeCommand.originalDescription)
             .isEqualTo("Swiping in UP direction on id: feeditem_identifier at 25, 75")
+    }
+
+    @Test
+    fun `swipe absolute coordinates support js evaluation`() {
+        val swipeCommand = SwipeCommand(
+            startPointExpression = "\${`${10}, ${20}`}",
+            endPointExpression = "\${`${30}, ${40}`}",
+            durationExpression = "\${400 + 100}",
+        )
+
+        GraalJsEngine().use { jsEngine ->
+            val evaluated = swipeCommand.evaluateScripts(jsEngine)
+
+            assertThat(evaluated.startPoint).isEqualTo(Point(10, 20))
+            assertThat(evaluated.endPoint).isEqualTo(Point(30, 40))
+            assertThat(evaluated.duration).isEqualTo(500L)
+        }
+    }
+
+    @Test
+    fun `swipe js expressions from output parse and evaluate`(
+        @YamlFile("035_swipe_js_expressions.yaml") commands: List<Command>,
+    ) {
+        val swipeCommand = commands[1] as SwipeCommand
+
+        assertThat(swipeCommand.startPointExpression).isEqualTo("\${output.SWIPE_START_PCT}")
+        assertThat(swipeCommand.endPointExpression).isEqualTo("\${output.SWIPE_END_PCT}")
+        assertThat(swipeCommand.durationExpression).isEqualTo("\${output.SWIPE_DURATION}")
+
+        GraalJsEngine().use { jsEngine ->
+            jsEngine.evaluateScript("output.SWIPE_START_PCT = '17.9966%, 50.4%'")
+            jsEngine.evaluateScript("output.SWIPE_END_PCT = '10.2%, 10.8%'")
+            jsEngine.evaluateScript("output.SWIPE_DURATION = 800.6")
+
+            val evaluated = swipeCommand.evaluateScripts(jsEngine)
+
+            assertThat(evaluated.startRelative).isEqualTo("17.9966%, 50.4%")
+            assertThat(evaluated.endRelative).isEqualTo("10.2%, 10.8%")
+            assertThat(evaluated.duration).isEqualTo(801L)
+        }
     }
 
     @Test

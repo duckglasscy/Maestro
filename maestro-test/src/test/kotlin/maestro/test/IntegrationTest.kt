@@ -2356,6 +2356,26 @@ class IntegrationTest {
     }
 
     @Test
+    fun `Case 078 - Swipe with decimal relative coordinates rounds to integers`() {
+        val commands = readCommands("078_swipe_relative_decimals")
+        val driver = driver {
+        }
+        val deviceInfo = driver.deviceInfo()
+
+        Maestro(driver).use {
+            runBlocking {
+                orchestra(it).runFlow(commands)
+            }
+        }
+
+        val expectedStart = Point(deviceInfo.widthGrid * 18 / 100, deviceInfo.heightGrid * 50 / 100)
+        val expectedEnd = Point(deviceInfo.widthGrid * 10 / 100, deviceInfo.heightGrid * 11 / 100)
+        driver.assertHasEvent(
+            Event.Swipe(start = expectedStart, End = expectedEnd, durationMs = 3001)
+        )
+    }
+
+    @Test
     fun `Case 079 - Scroll until view is visible - no view`() {
         // Given
         val commands = readCommands("079_scroll_until_visible")

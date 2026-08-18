@@ -866,11 +866,13 @@ data class YamlFluentCommand(
     }
 
     private fun swipeCommand(swipe: YamlSwipe): MaestroCommand {
+        val parsedDuration = parseSwipeDuration(swipe.duration)
         when (swipe) {
             is YamlSwipeDirection -> return MaestroCommand(
                 SwipeCommand(
                     direction = swipe.direction,
-                    duration = swipe.duration,
+                    duration = parsedDuration.first,
+                    durationExpression = parsedDuration.second,
                     label = swipe.label,
                     optional = swipe.optional,
                     waitToSettleTimeoutMs = swipe.waitToSettleTimeoutMs
@@ -880,26 +882,17 @@ data class YamlFluentCommand(
             is YamlCoordinateSwipe -> {
                 val start = swipe.start
                 val end = swipe.end
-                val startPoint: Point?
-                val endPoint: Point?
-
-                val startPoints = start.split(",")
-                    .map {
-                        it.trim().toInt()
-                    }
-                startPoint = Point(startPoints[0], startPoints[1])
-
-                val endPoints = end.split(",")
-                    .map {
-                        it.trim().toInt()
-                    }
-                endPoint = Point(endPoints[0], endPoints[1])
+                val startPoint = parseAbsolutePointOrNull(start)
+                val endPoint = parseAbsolutePointOrNull(end)
 
                 return MaestroCommand(
                     SwipeCommand(
                         startPoint = startPoint,
                         endPoint = endPoint,
-                        duration = swipe.duration,
+                        startPointExpression = if (startPoint == null) start else null,
+                        endPointExpression = if (endPoint == null) end else null,
+                        duration = parsedDuration.first,
+                        durationExpression = parsedDuration.second,
                         label = swipe.label,
                         optional = swipe.optional,
                         waitToSettleTimeoutMs = swipe.waitToSettleTimeoutMs
@@ -912,7 +905,8 @@ data class YamlFluentCommand(
                     SwipeCommand(
                         startRelative = swipe.start,
                         endRelative = swipe.end,
-                        duration = swipe.duration,
+                        duration = parsedDuration.first,
+                        durationExpression = parsedDuration.second,
                         label = swipe.label,
                         optional = swipe.optional,
                         waitToSettleTimeoutMs = swipe.waitToSettleTimeoutMs
@@ -920,7 +914,7 @@ data class YamlFluentCommand(
                 )
             }
 
-            is YamlSwipeElement -> return swipeElementCommand(swipe)
+            is YamlSwipeElement -> return swipeElementCommand(swipe, parsedDuration)
             else -> {
                 throw IllegalStateException(
                     "Provide swipe direction UP, DOWN, RIGHT OR LEFT or by giving explicit " +
@@ -930,13 +924,34 @@ data class YamlFluentCommand(
         }
     }
 
-    private fun swipeElementCommand(swipeElement: YamlSwipeElement): MaestroCommand {
+    private fun parseSwipeDuration(raw: String): Pair<Long, String?> {
+        val numeric = Point.parseRoundedLongOrNull(raw)
+        return if (numeric != null && !raw.contains("\${")) {
+            numeric to null
+        } else {
+            DEFAULT_DURATION_IN_MILLIS to raw
+        }
+    }
+
+    private fun parseAbsolutePointOrNull(value: String): Point? {
+        if (value.contains("\${") || value.contains("%")) {
+            return null
+        }
+        val coordinates = Point.parseCoordinatesOrNull(value) ?: return null
+        return Point(coordinates.first, coordinates.second)
+    }
+
+    private fun swipeElementCommand(
+        swipeElement: YamlSwipeElement,
+        parsedDuration: Pair<Long, String?>,
+    ): MaestroCommand {
         val relativePoint = (swipeElement.from as? YamlElementSelector)?.point
         return MaestroCommand(
             swipeCommand = SwipeCommand(
                 direction = swipeElement.direction,
                 elementSelector = toElementSelector(swipeElement.from),
-                duration = swipeElement.duration,
+                duration = parsedDuration.first,
+                durationExpression = parsedDuration.second,
                 label = swipeElement.label,
                 optional = swipeElement.optional,
                 waitToSettleTimeoutMs = swipeElement.waitToSettleTimeoutMs,

@@ -66,6 +66,10 @@ internal class ElementCoordinateUtilTest {
         val quarterPoint = calculateElementRelativePoint(testElement, "25%, 75%")
         assertThat(quarterPoint.x).isEqualTo(125) // 100 + (100 * 25 / 100) = 125
         assertThat(quarterPoint.y).isEqualTo(175) // 100 + (100 * 75 / 100) = 175
+
+        val roundedPoint = calculateElementRelativePoint(testElement, "17.9966%, 50.4%")
+        assertThat(roundedPoint.x).isEqualTo(118) // 100 + (100 * 18 / 100) = 118
+        assertThat(roundedPoint.y).isEqualTo(150) // 100 + (100 * 50 / 100) = 150
     }
 
     // Helper function to create a test UiElement (same structure as real Maestro)

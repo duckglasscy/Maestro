@@ -1,0 +1,6 @@
+appId: com.example.app
+---
+- swipe:
+    start: ${output.SWIPE_START_PCT}
+    end: ${output.SWIPE_END_PCT}
+    duration: ${output.SWIPE_DURATION}

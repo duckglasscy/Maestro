@@ -28,4 +28,15 @@ internal class PointTest {
         // Then
         assertThat(point).isEqualTo(Point(1, 2))
     }
+
+    @Test
+    internal fun `parseCoordinates accepts integers decimals and percents`() {
+        assertThat(Point.parseCoordinates("10, 20")).isEqualTo(10 to 20)
+        assertThat(Point.parseCoordinates("10%, 20%")).isEqualTo(10 to 20)
+        assertThat(Point.parseCoordinates("17.9966%, 50.4%")).isEqualTo(18 to 50)
+        assertThat(Point.parseCoordinates("10.2, 10.8")).isEqualTo(10 to 11)
+        assertThat(Point.parse(" 17.5% , 82.4% ")).isEqualTo(Point(18, 82))
+        assertThat(Point.parseRoundedLong("3000.6")).isEqualTo(3001L)
+        assertThat(Point.parseRoundedInt("17.9966%")).isEqualTo(18)
+    }
 }
