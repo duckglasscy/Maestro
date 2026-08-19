@@ -5,6 +5,9 @@ interface JsEngine : AutoCloseable {
     fun enterScope()
     fun leaveScope()
     fun putEnv(key: String, value: String)
+    fun putOutput(key: String, value: String) {}
+    fun envVars(): Map<String, String> = emptyMap()
+    fun outputVars(): Map<String, Any?> = emptyMap()
     fun setCopiedText(text: String?)
     fun evaluateScript(
         script: String,

@@ -206,6 +206,27 @@ class GraalJsEngineTest : JsEngineTest() {
     }
 
     @Test
+    fun `output vars should serialize plain JS values for plugin execute`() {
+        val graalEngine = engine as GraalJsEngine
+
+        graalEngine.evaluateScript(
+            """
+            output.duration = 1000
+            output.swipe = { direction: 'LEFT', points: ['10%,50%', '90%,50%'] }
+            """.trimIndent()
+        )
+
+        val output = graalEngine.outputVars()
+
+        assertThat(output["duration"]).isEqualTo(1000)
+        assertThat(output["swipe"]).isInstanceOf(Map::class.java)
+
+        val json = jacksonObjectMapper().writeValueAsString(output)
+        assertThat(json).contains("\"duration\":1000")
+        assertThat(json).contains("\"direction\":\"LEFT\"")
+    }
+
+    @Test
     fun `env var should not override static bindings`() {
         // Static bindings (http, faker, output, maestro) must never be overridden
         // by environment variables with the same name. The old code set static

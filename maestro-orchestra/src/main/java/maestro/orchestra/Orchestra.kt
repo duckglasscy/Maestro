@@ -56,6 +56,11 @@ import maestro.orchestra.filter.TraitFilters
 import maestro.orchestra.geo.Traveller
 import maestro.orchestra.util.calculateElementRelativePoint
 import maestro.orchestra.util.Env.evaluateScripts
+import maestro.orchestra.plugin.CommandRegistry
+import maestro.orchestra.plugin.ExecuteRequest
+import maestro.orchestra.plugin.PluginDiscovery
+import maestro.orchestra.plugin.PluginDriverHost
+import maestro.orchestra.plugin.PluginDriverSession
 import maestro.orchestra.yaml.YamlCommandReader
 import maestro.toSwipeDirection
 import maestro.utils.Insight
@@ -150,6 +155,7 @@ class Orchestra(
     private val apiKey: String? = null,
     private val AIPredictionEngine: AIPredictionEngine? = apiKey?.let { CloudAIPredictionEngine(it) },
     private val flowController: FlowController = DefaultFlowController(),
+    private val commandRegistry: CommandRegistry = CommandRegistry.current(),
     internal val jsEngineFactory: (MaestroConfig?) -> JsEngine = { config ->
         // Defense-in-depth: WorkspaceValidator is the primary gate for `jsEngine: rhino`,
         // but throw here too in case Orchestra is invoked outside the validation pipeline.
@@ -325,7 +331,7 @@ class Orchestra(
 
                 try {
                     try {
-                        executeCommand(evaluatedCommand, config)
+                        executeCommand(evaluatedCommand, config, rawCommand = command)
                         dispatchFinished(command, CommandOutcome.Completed, sequenceNumber)
                         onCommandComplete(index, command)
                     } catch (e: MaestroException) {
@@ -386,8 +392,14 @@ class Orchestra(
 
     /**
      * Returns true if the command mutated device state (i.e. interacted with the device), false otherwise.
+     *
+     * @param rawCommand the unevaluated command instance used for UI / debug metadata keys
      */
-    private suspend fun executeCommand(maestroCommand: MaestroCommand, config: MaestroConfig?): Boolean {
+    private suspend fun executeCommand(
+        maestroCommand: MaestroCommand,
+        config: MaestroConfig?,
+        rawCommand: MaestroCommand = maestroCommand,
+    ): Boolean {
         val command = maestroCommand.asCommand()
 
         flowController.waitIfPaused()
@@ -450,12 +462,49 @@ class Orchestra(
             is AssertDarkModeCommand -> assertDarkMode(expected = true)
             is AssertLightModeCommand -> assertDarkMode(expected = false)
             is RetryCommand -> retryCommand(command, config)
+            is PluginCommand -> pluginCommand(command, rawCommand)
             else -> true
         }.also { mutating ->
             if (mutating) {
                 timeMsOfLastInteraction = System.currentTimeMillis()
             }
         }
+    }
+
+    private suspend fun pluginCommand(command: PluginCommand, rawCommand: MaestroCommand): Boolean {
+        val entry = commandRegistry.find(command.name)
+            ?: throw MaestroException.InvalidCommand(
+                "Plugin command '${command.name}' is not loaded. Declare its endpoint in workspace config `plugins:` or ${PluginDiscovery.ENV_PLUGINS}."
+            )
+        val result = PluginDriverSession.withHost(
+            PluginDriverHost(
+                driver = maestro.driver,
+                runSwipeCommand = { swipe ->
+                    kotlinx.coroutines.runBlocking { swipeCommand(swipe) }
+                },
+            )
+        ) {
+            entry.endpoint.execute(
+                ExecuteRequest(
+                    name = command.name,
+                    payload = command.payload,
+                    env = jsEngine.envVars(),
+                    output = jsEngine.outputVars(),
+                )
+            )
+        }
+        if (result.error != null) {
+            throw MaestroException.InvalidCommand(result.error.message)
+        }
+        val logs = result.logs.orEmpty()
+        logs.forEach { logger.info("[plugin:${command.name}] $it") }
+        if (logs.isNotEmpty()) {
+            val metadata = getMetadata(rawCommand)
+            updateMetadata(rawCommand, metadata.copy(logMessages = metadata.logMessages + logs))
+        }
+        result.output.orEmpty().forEach { (key, value) -> jsEngine.putEnv(key, value) }
+        result.jsOutput.orEmpty().forEach { (key, value) -> jsEngine.putOutput(key, value) }
+        return result.mutating
     }
 
     private suspend fun setAirplaneMode(command: SetAirplaneModeCommand): Boolean {
@@ -1116,7 +1165,7 @@ class Orchestra(
 
                     return@mapIndexed try {
                         try {
-                            executeCommand(evaluatedCommand, config)
+                            executeCommand(evaluatedCommand, config, rawCommand = command)
                                 .also {
                                     dispatchFinished(command, CommandOutcome.Completed, sequenceNumber)
                                     onCommandComplete(index, command)

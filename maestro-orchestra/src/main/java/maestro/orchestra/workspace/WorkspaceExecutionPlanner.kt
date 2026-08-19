@@ -4,6 +4,9 @@ import maestro.orchestra.MaestroCommand
 import maestro.orchestra.WorkspaceConfig
 import maestro.orchestra.error.ValidationError
 import maestro.orchestra.workspace.ExecutionOrderPlanner.getFlowsToRunInSequence
+import maestro.orchestra.plugin.CommandRegistry
+import maestro.orchestra.plugin.PluginDiscovery
+import maestro.orchestra.plugin.PluginProtocolException
 import maestro.orchestra.yaml.YamlCommandReader
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -29,12 +32,16 @@ object WorkspaceExecutionPlanner {
         }
 
         if (input.isRegularFile) {
-            validateFlowFile(input.first())
-            val workspaceConfig = if (config != null) {
-                YamlCommandReader.readWorkspaceConfig(config.absolute())
+            val flowPath = input.first()
+            val resolvedConfigPath = config?.absolute() ?: findConfigFile(flowPath.parent)
+            val workspaceConfig = if (resolvedConfigPath != null) {
+                YamlCommandReader.readWorkspaceConfig(resolvedConfigPath)
             } else {
                 WorkspaceConfig()
             }
+            val root = resolvedConfigPath?.parent ?: flowPath.parent
+            installPlugins(workspaceConfig, root)
+            validateFlowFile(flowPath)
             return ExecutionPlan(
                 flowsToRun = input.toList(),
                 sequence = FlowSequence(emptyList()),
@@ -67,6 +74,11 @@ object WorkspaceExecutionPlanner {
         val workspaceConfig =
             if (resolvedConfigPath != null) YamlCommandReader.readWorkspaceConfig(resolvedConfigPath)
             else WorkspaceConfig()
+
+        val pluginRoot = resolvedConfigPath?.parent ?: directories.firstOrNull() ?: files.firstOrNull()?.parent
+        if (pluginRoot != null) {
+            installPlugins(workspaceConfig, pluginRoot)
+        }
 
         val globs = workspaceConfig.flows ?: listOf("*")
 
@@ -158,6 +170,17 @@ object WorkspaceExecutionPlanner {
         logger.info("Created execution plan: $executionPlan")
 
         return executionPlan
+    }
+
+    private fun installPlugins(workspaceConfig: WorkspaceConfig, workspaceRoot: Path) {
+        try {
+            val registry = PluginDiscovery.load(workspaceConfig, workspaceRoot)
+            if (!registry.isEmpty()) {
+                CommandRegistry.install(registry)
+            }
+        } catch (e: PluginProtocolException) {
+            throw ValidationError(e.message ?: "Failed to load command plugins")
+        }
     }
 
     private fun validateFlowFile(topLevelFlowPath: Path): List<MaestroCommand> {

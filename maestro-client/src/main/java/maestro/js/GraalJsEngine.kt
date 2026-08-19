@@ -74,6 +74,16 @@ class GraalJsEngine(
         this.envBinding[key] = value
     }
 
+    override fun putOutput(key: String, value: String) {
+        this.outputBinding[key] = value
+    }
+
+    override fun envVars(): Map<String, String> = envBinding.toMap()
+
+    override fun outputVars(): Map<String, Any?> = outputBinding.mapValues { (_, value) ->
+        value.toSerializableOutputValue()
+    }
+
     override fun setCopiedText(text: String?) {
         this.maestroBinding["copiedText"] = text
     }
@@ -251,5 +261,33 @@ class GraalJsEngine(
             }
         }
         return this
+    }
+
+    private fun Any?.toSerializableOutputValue(): Any? = when (this) {
+        null, is String, is Number, is Boolean -> this
+        is Value -> this.toSerializableOutputValue()
+        is Map<*, *> -> entries.associate { (key, value) ->
+            key.toString() to value.toSerializableOutputValue()
+        }
+        is Iterable<*> -> map { it.toSerializableOutputValue() }
+        is Array<*> -> map { it.toSerializableOutputValue() }
+        else -> toString()
+    }
+
+    private fun Value.toSerializableOutputValue(): Any? = when {
+        isNull -> null
+        isBoolean -> asBoolean()
+        isString -> asString()
+        fitsInInt() -> asInt()
+        fitsInLong() -> asLong()
+        fitsInDouble() -> asDouble()
+        hasArrayElements() -> List(getArraySize().toInt()) { index ->
+            getArrayElement(index.toLong()).toSerializableOutputValue()
+        }
+        hasMembers() -> memberKeys.associateWith { key ->
+            getMember(key).toSerializableOutputValue()
+        }
+        isHostObject -> asHostObject<Any?>().toSerializableOutputValue()
+        else -> toString()
     }
 }

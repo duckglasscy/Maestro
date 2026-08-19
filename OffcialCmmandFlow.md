@@ -339,20 +339,39 @@ Orchestra.executeCommand()
 
 ---
 
-## 5. 建议落地顺序
+## 5. 落地状态
 
-顺序按 **契约稳定 → 任意适配器可接**，不要按语言排期。
+**已实现（Host 旁路 + 语言无关传输）**
 
-**Phase 0 — 冻结 I/O**  
-把 `manifest` / `parse` / `execute` 的 JSON 形状定下来（可先 JSON Schema）。这是唯一的协议面。不迁内建命令。
+- 契约方法：`manifest` / `parse` / `execute`（JSON-RPC 2.0，一行一条）
+- 发现：`config.yaml` 的 `plugins:` 与环境变量 `MAESTRO_PLUGINS`；只声明 endpoint，命令名来自 `manifest`
+- 适配器：stdio 子进程、HTTP POST、进程内（测试 / JVM）
+- 解析与执行旁路：未知官方名才查 registry；内建 `when` 未改
+- 模型：单一 `pluginCommand` 字段
 
-**Phase 1 — Host 旁路 + 任意一个适配器**  
-Deserializer / `Orchestra` 认 `pluginCommand`。用最容易验证的适配器（例如进程内 Kotlin，或一个 `echo` 式外部进程）跑通一条示例命令。验收：旧测试全绿；新命令不改 `YamlFluentCommand` / `Commands.kt` 的内建分支。
+用法：
 
-**Phase 2 — 更多适配器**  
-在契约不变的前提下加：stdio JSON-RPC、HTTP、GraalJS、官方 Python/JS SDK（SDK 只是帮人发这三份 JSON）。谁先做取决于使用者，不取决于协议。
+```yaml
+# config.yaml
+plugins:
+  - endpoint: ./plugins/echo_plugin.py   # 或 ["python3", "./plugins/echo_plugin.py"]
+  - endpoint: http://127.0.0.1:9100
+```
 
-不要在契约未冻时发语言 SDK。也不要先拆 `Orchestra` 里的内建 `when`。
+```yaml
+# flow.yaml
+appId: com.example.app
+---
+- customLog: hello   # 名字来自插件 manifest，不是 Maestro 源码
+```
+
+参考实现：`maestro-orchestra/src/test/resources/plugins/echo_plugin.py`
+
+**未做**
+
+- 按 manifest `capabilities` 向插件注入 tap/hierarchy
+- 官方 Python/JS SDK 包
+- 把内建命令迁出 `Orchestra`
 
 ---
 

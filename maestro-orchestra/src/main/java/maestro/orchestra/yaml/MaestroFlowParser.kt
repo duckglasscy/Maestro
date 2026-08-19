@@ -26,6 +26,7 @@ import com.fasterxml.jackson.core.JsonToken
 import com.fasterxml.jackson.core.TreeNode
 import com.fasterxml.jackson.databind.DeserializationContext
 import com.fasterxml.jackson.databind.JsonDeserializer
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.exc.MismatchedInputException
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException
@@ -39,6 +40,9 @@ import maestro.orchestra.SourceInfo
 import maestro.orchestra.WorkspaceConfig
 import maestro.orchestra.error.InvalidFlowFile
 import maestro.orchestra.error.MediaFileNotFound
+import maestro.orchestra.plugin.CommandRegistry
+import maestro.orchestra.plugin.PluginJson
+import maestro.orchestra.plugin.toJavaValue
 import maestro.orchestra.util.Env.EnvVariableMissingValueError
 import maestro.orchestra.util.Env.withEnv
 import org.intellij.lang.annotations.Language
@@ -57,15 +61,21 @@ private val yamlFluentCommandConstructor = YamlFluentCommand::class.primaryConst
 private val yamlFluentCommandParameters = yamlFluentCommandConstructor.parameters
 private val yamlFluentCommandSourceInfoParameter = yamlFluentCommandParameters.first { it.name == "_sourceInfo" }
 private val objectCommands = yamlFluentCommandConstructor.parameters
-    .filter { it.name != "_sourceInfo" }
-    .map { it.name!! }
+    .mapNotNull { it.name }
+    .filter { !it.startsWith("_") }
+
+fun officialYamlCommandNames(): Set<String> = (stringCommands.keys + objectCommands).toSet()
 
 private const val PARSE_CONTEXT_ATTR = "maestroParseContext"
 
 // Per-parse cache so per-command provenance is O(1) instead of re-tokenizing
 // the full YAML for every command. Offsets reference [source] verbatim — no
 // normalization — so SourceInfo offsets stay aligned with whatever was on disk.
-private class ParseContext(val source: String, val path: String?) {
+private class ParseContext(
+    val source: String,
+    val path: String?,
+    val registry: CommandRegistry = CommandRegistry.current(),
+) {
     val lines: List<String> = source.lines()
     private val lineStarts: IntArray = computeLineStarts(source)
 
@@ -378,6 +388,23 @@ private object YamlCommandDeserializer : JsonDeserializer<YamlFluentCommand>() {
             val base = YamlFluentCommand(_sourceInfo = buildSourceInfo(ctx, commandLocation, end))
             return command(base)
         }
+        val plugin = ctx.registry.find(commandText)
+        if (plugin != null) {
+            if (!plugin.allowBare) {
+                throw ParseException(
+                    location = commandLocation,
+                    title = "Missing Command Options",
+                    errorMessage = """
+                        |The command `$commandText` requires additional options.
+                    """.trimMargin("|"),
+                )
+            }
+            val end = parser.currentLocation()
+            return YamlFluentCommand(
+                _plugin = YamlPluginCommand(commandText, value = null),
+                _sourceInfo = buildSourceInfo(ctx, commandLocation, end),
+            )
+        }
         if (commandText in objectCommands) {
             throw ParseException(
                 location = commandLocation,
@@ -394,7 +421,7 @@ private object YamlCommandDeserializer : JsonDeserializer<YamlFluentCommand>() {
             errorMessage = """
                 |`$commandText` is not a valid command.
                 |
-                |${suggestCommandMessage(commandText)}
+                |${suggestCommandMessage(commandText, ctx.registry.names())}
             """.trimMargin("|").trim(),
             docs = DOCS_COMMANDS,
         )
@@ -405,15 +432,7 @@ private object YamlCommandDeserializer : JsonDeserializer<YamlFluentCommand>() {
         val commandName = parser.nextFieldName()
         val commandParameter = yamlFluentCommandParameters.firstOrNull { it.name == commandName }
         if (commandParameter == null) {
-            throw ParseException(
-                location = parser.currentLocation(),
-                title = "Invalid Command: $commandName",
-                errorMessage = """
-                    |`$commandName` is not a valid command.
-                    |
-                    |${suggestCommandMessage(commandName)}
-                """.trimMargin("|").trim(),
-            )
+            return parsePluginObjectCommand(parser, ctx, commandLocation, commandName)
         }
         if (parser.nextToken() == JsonToken.VALUE_NULL) {
             throw ParseException(
@@ -474,10 +493,78 @@ private object YamlCommandDeserializer : JsonDeserializer<YamlFluentCommand>() {
         )
     }
 
-    private fun suggestCommandMessage(invalidCommand: String): String {
-        val prefixCommands = if (invalidCommand.length < 3) emptyList() else allCommands.filter { it.startsWith(invalidCommand) || invalidCommand.startsWith(it) }
-        val substringCommands = if (invalidCommand.length < 3) emptyList() else allCommands.filter { it.contains(invalidCommand) || invalidCommand.contains(it) }
-        val similarCommands = invalidCommand.findSimilar(allCommands, threshold = 3)
+    private fun parsePluginObjectCommand(
+        parser: JsonParser,
+        ctx: ParseContext,
+        commandLocation: JsonLocation,
+        commandName: String?,
+    ): YamlFluentCommand {
+        val plugin = commandName?.let { ctx.registry.find(it) }
+        if (plugin == null) {
+            throw ParseException(
+                location = parser.currentLocation(),
+                title = "Invalid Command: $commandName",
+                errorMessage = """
+                    |`$commandName` is not a valid command.
+                    |
+                    |${suggestCommandMessage(commandName, ctx.registry.names())}
+                """.trimMargin("|").trim(),
+            )
+        }
+        if (parser.nextToken() == JsonToken.VALUE_NULL) {
+            if (!plugin.allowBare) {
+                throw ParseException(
+                    location = parser.currentLocation(),
+                    title = "Incorrect Command Format: $commandName",
+                    errorMessage = """
+                        |The command `$commandName` requires additional options.
+                    """.trimMargin("|"),
+                )
+            }
+            val endLocation = parser.nextToken().let { parser.currentLocation() }
+            if (parser.currentToken != JsonToken.END_OBJECT) {
+                throw ParseException(
+                    location = commandLocation,
+                    title = "Invalid Command Format: $commandName",
+                    errorMessage = "Commands must be in the format: `<commandName>: <options>` eg. `tapOn: submit`",
+                )
+            }
+            return YamlFluentCommand(
+                _plugin = YamlPluginCommand(plugin.name, value = null),
+                _sourceInfo = buildSourceInfo(ctx, commandLocation, endLocation),
+            )
+        }
+        val valueNode: JsonNode = PluginJson.mapper.readTree(parser)
+        val value = valueNode.toJavaValue()
+        val nextToken = parser.nextToken()
+        if (nextToken == JsonToken.END_OBJECT) {
+            return YamlFluentCommand(
+                _plugin = YamlPluginCommand(plugin.name, value = value),
+                _sourceInfo = buildSourceInfo(ctx, commandLocation, parser.currentLocation()),
+            )
+        }
+        if (nextToken == JsonToken.FIELD_NAME) {
+            throw ParseException(
+                location = parser.currentLocation(),
+                title = "Invalid Command Format: $commandName",
+                errorMessage = """
+                    |Found unexpected top-level field: `${parser.currentName()}`. Missing an indent or dash?
+                """.trimMargin("|"),
+            )
+        }
+        throw ParseException(
+            location = commandLocation,
+            title = "Invalid Command Format: $commandName",
+            errorMessage = "Commands must be in the format: `<commandName>: <options>` eg. `tapOn: submit`",
+        )
+    }
+
+    private fun suggestCommandMessage(invalidCommand: String?, extraNames: Collection<String> = emptyList()): String {
+        val catalog = (allCommands + extraNames).distinct()
+        val query = invalidCommand ?: return ""
+        val prefixCommands = if (query.length < 3) emptyList() else catalog.filter { it.startsWith(query) || query.startsWith(it) }
+        val substringCommands = if (query.length < 3) emptyList() else catalog.filter { it.contains(query) || query.contains(it) }
+        val similarCommands = query.findSimilar(catalog, threshold = 3)
         val suggestions = (prefixCommands + similarCommands + substringCommands).distinct()
         return when {
             suggestions.isEmpty() -> ""

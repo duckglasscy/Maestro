@@ -121,4 +121,19 @@ class CommandsTest {
     fun `should return a value with 20 characters when call InputRandomCommand with TEXT value and length value`() {
         assertEquals(20, InputRandomCommand(inputType = InputRandomType.TEXT, length = 20).genRandomString().length)
     }
+
+    @Test
+    fun `PluginCommand evaluateScripts interpolates string payload and nested map values`() {
+        GraalJsEngine(platform = "android").use { jsEngine ->
+            jsEngine.putEnv("MSG", "hello")
+            val evaluated = PluginCommand(
+                name = "customLog",
+                payload = mapOf("text" to "\${MSG}", "keep" to 1),
+                pluginDescription = "log \${MSG}",
+            ).evaluateScripts(jsEngine)
+
+            assertEquals(mapOf("text" to "hello", "keep" to 1), evaluated.payload)
+            assertEquals("log hello", evaluated.pluginDescription)
+        }
+    }
 }

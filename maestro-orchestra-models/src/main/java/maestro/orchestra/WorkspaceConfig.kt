@@ -2,6 +2,7 @@ package maestro.orchestra
 
 import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonCreator
+import com.fasterxml.jackson.annotation.JsonFormat
 import kotlin.reflect.full.declaredMemberProperties
 
 data class WorkspaceConfig(
@@ -17,6 +18,8 @@ data class WorkspaceConfig(
         ios = PlatformConfiguration.IOSConfiguration(disableAnimations = false)
     ),
     val testOutputDir: String? = null,
+    /** Declared plugin endpoints only — command names come from each endpoint's manifest. */
+    val plugins: List<PluginEndpointConfig>? = null,
 ) {
 
     data class MaestroNotificationConfiguration(
@@ -82,3 +85,12 @@ data class WorkspaceConfig(
         }
     }
 }
+
+/**
+ * One plugin endpoint. [endpoint] is either a single argv token (executable path or URL)
+ * or an argv list such as `["python3", "-m", "acme.plugin"]`.
+ */
+data class PluginEndpointConfig(
+    @JsonFormat(with = [JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY])
+    val endpoint: List<String>,
+)

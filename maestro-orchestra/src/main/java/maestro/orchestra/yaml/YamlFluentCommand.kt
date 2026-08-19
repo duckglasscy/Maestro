@@ -51,7 +51,11 @@ import maestro.orchestra.LaunchAppCommand
 import maestro.orchestra.MaestroCommand
 import maestro.orchestra.MaestroConfig
 import maestro.orchestra.OpenLinkCommand
+import maestro.orchestra.plugin.CommandRegistry
+import maestro.orchestra.plugin.ParseRequest
+import maestro.orchestra.plugin.PluginSource
 import maestro.orchestra.PasteTextCommand
+import maestro.orchestra.PluginCommand
 import maestro.orchestra.PressKeyCommand
 import maestro.orchestra.RepeatCommand
 import maestro.orchestra.RetryCommand
@@ -90,6 +94,11 @@ class ToCommandsException(
     override val cause: Throwable,
     val sourceInfo: SourceInfo,
 ) : RuntimeException(cause)
+
+data class YamlPluginCommand(
+    val name: String,
+    val value: Any? = null,
+)
 
 data class YamlFluentCommand(
     val tapOn: YamlElementSelectorUnion? = null,
@@ -149,6 +158,7 @@ data class YamlFluentCommand(
     val assertDarkMode: YamlAssertDarkMode? = null,
     val assertLightMode: YamlAssertLightMode? = null,
     val retry: YamlRetryCommand? = null,
+    @JsonIgnore val _plugin: YamlPluginCommand? = null,
     @JsonIgnore val _sourceInfo: SourceInfo,
 ) {
 
@@ -163,6 +173,7 @@ data class YamlFluentCommand(
     @SuppressWarnings("ComplexMethod")
     private fun _toCommands(flowPath: Path, appId: String): List<MaestroCommand> {
         return when {
+            _plugin != null -> listOf(toPluginCommand(_plugin))
             launchApp != null -> listOf(launchApp(launchApp, appId))
             setPermissions != null -> listOf(setPermissions(command = setPermissions, appId))
             tapOn != null -> listOf(tapCommand(tapOn))
@@ -530,6 +541,33 @@ data class YamlFluentCommand(
 
             else -> throw SyntaxError("Invalid command: No mapping provided for $this")
         }
+    }
+
+    private fun toPluginCommand(plugin: YamlPluginCommand): MaestroCommand {
+        val entry = CommandRegistry.current().find(plugin.name)
+            ?: throw SyntaxError("Plugin command '${plugin.name}' is not registered")
+        val result = entry.endpoint.parse(
+            ParseRequest(
+                name = plugin.name,
+                value = plugin.value,
+                source = PluginSource(
+                    path = _sourceInfo.path,
+                    startLine = _sourceInfo.startLine,
+                ),
+            )
+        )
+        if (result.error != null) {
+            throw SyntaxError(result.error.message)
+        }
+        return MaestroCommand(
+            PluginCommand(
+                name = plugin.name,
+                payload = result.payload,
+                pluginDescription = result.description,
+                label = result.label,
+                optional = result.optional,
+            )
+        )
     }
 
     private fun addMediaCommand(addMedia: YamlAddMedia, flowPath: Path): AddMediaCommand {

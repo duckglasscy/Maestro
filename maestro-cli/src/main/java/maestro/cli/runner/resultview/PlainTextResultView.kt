@@ -110,6 +110,7 @@ class PlainTextResultView: ResultView {
                         printOnce("$key:start") { print("$pad$desc...") }
                         printOnce("$key:complete") {
                             println(" ${status(command.status)}")
+                            renderLogMessages(command.logMessages, indent + 1)
                             renderInsight(command.insight, indent + 1)
                         }
                     }
@@ -117,6 +118,15 @@ class PlainTextResultView: ResultView {
                     else -> {}
                 }
             }
+        }
+    }
+
+    private fun renderLogMessages(logMessages: List<String>, indent: Int) {
+        if (logMessages.isEmpty()) return
+        val pad = "  ".repeat(indent)
+        println("${pad}Log messages:")
+        logMessages.forEach { message ->
+            println("$pad  $message")
         }
     }
 

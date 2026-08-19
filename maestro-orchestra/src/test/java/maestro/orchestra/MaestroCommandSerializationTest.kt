@@ -732,6 +732,39 @@ internal class MaestroCommandSerializationTest {
             .isEqualTo(command)
     }
 
+    @Test
+    fun `serialize PluginCommand`() {
+        val command = MaestroCommand(
+            PluginCommand(
+                name = "customLog",
+                payload = mapOf("message" to "hello"),
+                pluginDescription = "customLog",
+            )
+        )
+
+        val serializedCommandJson = command.toJson()
+        val deserializedCommand = objectMapper.readValue(serializedCommandJson, MaestroCommand::class.java)
+
+        @Language("json")
+        val expectedJson = """
+            {
+              "pluginCommand" : {
+                "name" : "customLog",
+                "payload" : {
+                  "message" : "hello"
+                },
+                "pluginDescription" : "customLog",
+                "optional" : false
+              }
+            }
+          """.trimIndent()
+
+        assertThat(serializedCommandJson)
+            .isEqualTo(expectedJson)
+        assertThat(deserializedCommand)
+            .isEqualTo(command)
+    }
+
     private fun MaestroCommand.toJson(): String =
         objectMapper
             .writerWithDefaultPrettyPrinter()

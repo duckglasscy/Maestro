@@ -1267,6 +1267,42 @@ data class AssertLightModeCommand(
     }
 }
 
+/**
+ * Language-agnostic plugin command. Host stores the plugin's parse output and
+ * does not interpret [payload].
+ */
+data class PluginCommand(
+    val name: String,
+    val payload: Any? = null,
+    val pluginDescription: String? = null,
+    override val label: String? = null,
+    override val optional: Boolean = false,
+) : Command {
+
+    override val originalDescription: String
+        get() = pluginDescription ?: "Run plugin command $name"
+
+    override fun evaluateScripts(jsEngine: JsEngine): PluginCommand {
+        return copy(
+            payload = evaluatePayload(payload, jsEngine),
+            pluginDescription = pluginDescription?.evaluateScripts(jsEngine),
+            label = label?.evaluateScripts(jsEngine),
+        )
+    }
+
+    companion object {
+        private fun evaluatePayload(value: Any?, jsEngine: JsEngine): Any? = when (value) {
+            is String -> value.evaluateScripts(jsEngine)
+            is Map<*, *> -> value.entries.associate { (k, v) ->
+                val key = if (k is String) k.evaluateScripts(jsEngine) else k
+                key to evaluatePayload(v, jsEngine)
+            }
+            is List<*> -> value.map { evaluatePayload(it, jsEngine) }
+            else -> value
+        }
+    }
+}
+
 internal fun tapOnDescription(isLongPress: Boolean?, repeat: TapRepeat?): String {
     return if (isLongPress == true) "Long press"
     else if (repeat != null) {
