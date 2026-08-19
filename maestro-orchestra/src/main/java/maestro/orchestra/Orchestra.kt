@@ -482,6 +482,9 @@ class Orchestra(
                 runSwipeCommand = { swipe ->
                     kotlinx.coroutines.runBlocking { swipeCommand(swipe) }
                 },
+                runTapOnPointV2Command = { tap ->
+                    kotlinx.coroutines.runBlocking { tapOnPointV2Command(tap) }
+                },
             )
         ) {
             entry.endpoint.execute(

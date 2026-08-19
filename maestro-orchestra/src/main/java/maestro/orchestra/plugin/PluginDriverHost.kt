@@ -7,6 +7,7 @@ import maestro.TreeNode
 import okio.Buffer
 import maestro.orchestra.ElementSelector
 import maestro.orchestra.SwipeCommand
+import maestro.orchestra.TapOnPointV2Command
 import java.nio.file.Files
 
 /**
@@ -38,6 +39,7 @@ object PluginDriverSession {
 class PluginDriverHost(
     private val driver: Driver,
     private val runSwipeCommand: ((SwipeCommand) -> Unit)? = null,
+    private val runTapOnPointV2Command: ((TapOnPointV2Command) -> Unit)? = null,
 ) : PluginDriverInvoker {
 
     override fun invoke(method: String, params: Map<String, Any?>): Map<String, Any?> {
@@ -47,6 +49,13 @@ class PluginDriverHost(
                 val run = runSwipeCommand
                     ?: throw PluginProtocolException("command/swipe is not bound")
                 run(swipe)
+                mapOf("ok" to true)
+            }
+            "command/tapOnPointV2" -> {
+                val tap = tapOnPointV2CommandFromParams(params)
+                val run = runTapOnPointV2Command
+                    ?: throw PluginProtocolException("command/tapOnPointV2 is not bound")
+                run(tap)
                 mapOf("ok" to true)
             }
             "driver/deviceInfo" -> {
@@ -165,6 +174,28 @@ class PluginDriverHost(
             )
             else -> throw PluginProtocolException("Need direction, start/end, or direction+from")
         }
+    }
+
+    /**
+     * Same shapes as YAML `tapOn: <point>` / `tapOn: { point: ... }` where we only need:
+     * - `point` in form "50%, 25%" (or "x, y" form if you ever want to extend this)
+     */
+    internal fun tapOnPointV2CommandFromParams(params: Map<String, Any?>): TapOnPointV2Command {
+        val point = params["point"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw PluginProtocolException("tapOnPointV2 point is required")
+        val retryIfNoChange = params["retryIfNoChange"] as? Boolean
+        val longPress = params["longPress"] as? Boolean
+        val wait = intOrNull(params["waitToSettleTimeoutMs"])
+        val optional = params["optional"] as? Boolean ?: false
+        val label = params["label"]?.toString()
+        return TapOnPointV2Command(
+            point = point,
+            retryIfNoChange = retryIfNoChange,
+            longPress = longPress,
+            waitToSettleTimeoutMs = wait,
+            label = label,
+            optional = optional,
+        )
     }
 
     private fun elementSelector(raw: Any?): ElementSelector? = when (raw) {
