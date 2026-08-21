@@ -105,17 +105,25 @@ object MaestroSessionManager {
             TimeUnit.SECONDS
         )
 
+        // CLI always owns a fresh driver: each `maestro test` picks a new
+        // driverHostPort (ServerSocket(0)). Reusing a SessionStore heartbeat
+        // would set openDriver=false while nothing listens on that port →
+        // DeviceServerDiedException within ~100ms. Clear stale device sessions
+        // and never skip open for non-Studio runs.
+        val connectToExistingSession = if (isStudio) {
+            false
+        } else {
+            SessionStore.default.clearSessionsForDevice(
+                platform = selectedDevice.platform,
+                deviceId = effectiveDeviceId,
+                keepSessionId = sessionId,
+            )
+            false
+        }
+
         val session = createMaestro(
             selectedDevice = selectedDevice,
-            connectToExistingSession = if (isStudio) {
-                false
-            } else {
-                SessionStore.default.hasActiveSessionForDevice(
-                    sessionId,
-                    selectedDevice.platform,
-                    effectiveDeviceId
-                )
-            },
+            connectToExistingSession = connectToExistingSession,
             isStudio = isStudio,
             isHeadless = isHeadless,
             screenSize = screenSize,

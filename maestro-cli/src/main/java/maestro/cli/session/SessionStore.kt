@@ -66,8 +66,28 @@ class SessionStore(private val keyValueStore: KeyValueStore) {
         val currentKey = key(sessionId, platform, deviceId)
         val devicePrefix = "${platform}_${deviceId}_"
         synchronized(keyValueStore) {
+            pruneInactiveSessions()
             return activeSessions()
                 .any { it.startsWith(devicePrefix) && it != currentKey }
+        }
+    }
+
+    /**
+     * Drop every session for [deviceId] except [sessionId] (if provided).
+     * CLI test runs should call this so a stale Studio/previous-run heartbeat
+     * cannot skip driver open while pointing at a fresh random port.
+     */
+    fun clearSessionsForDevice(
+        platform: Platform,
+        deviceId: String,
+        keepSessionId: String? = null,
+    ) {
+        val devicePrefix = "${platform}_${deviceId}_"
+        val keepKey = keepSessionId?.let { key(it, platform, deviceId) }
+        synchronized(keyValueStore) {
+            keyValueStore.keys()
+                .filter { it.startsWith(devicePrefix) && it != keepKey }
+                .forEach { keyValueStore.delete(it) }
         }
     }
 
