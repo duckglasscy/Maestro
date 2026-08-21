@@ -219,16 +219,88 @@ class AndroidDriver(
                 throw MaestroException.UnableToLaunchApp("Package $appId is not installed")
             }
 
+            // 1) Prefer Maestro's normal path (instrumentation startActivity).
             val arguments = launchArguments.toAndroidLaunchArguments()
-            connection.execute("launchApp") {
-                it.launchApp(
-                    launchAppRequest {
-                        this.packageName = appId
-                        this.arguments.addAll(arguments)
-                    }
+            runCatching {
+                connection.execute("launchApp") {
+                    it.launchApp(
+                        launchAppRequest {
+                            this.packageName = appId
+                            this.arguments.addAll(arguments)
+                        }
+                    )
+                }.orThrow()
+            }.onFailure { error ->
+                LOGGER.warn("Maestro launchApp RPC failed for $appId: ${error.message}")
+            }
+
+            // MIUI (and similar OEMs) may silently deny startActivity from
+            // dev.mobile.maestro — RPC still "succeeds", but the target never
+            // reaches the foreground. Verify by reading the resumed package.
+            if (waitUntilAppInForeground(appId, timeoutMs = 3_000L)) {
+                return@measured
+            }
+
+            LOGGER.warn(
+                "App $appId not in foreground after Maestro launch " +
+                    "(foreground=${foregroundPackageName()}); falling back to adb monkey"
+            )
+
+            // 2) Fallback: shell launch bypasses OEM background-start blocks.
+            val output = shell(
+                "monkey -p $appId -c android.intent.category.LAUNCHER 1"
+            )
+            if (output.contains("No activities found", ignoreCase = true) ||
+                (output.contains("Error", ignoreCase = true) &&
+                    !output.contains("Events injected", ignoreCase = true)) ||
+                output.contains("Exception", ignoreCase = true)
+            ) {
+                throw MaestroException.UnableToLaunchApp(
+                    "Unable to launch app $appId via monkey fallback: $output"
                 )
-            }.orThrow()
+            }
+
+            if (!waitUntilAppInForeground(appId, timeoutMs = 5_000L)) {
+                throw MaestroException.UnableToLaunchApp(
+                    "Unable to launch app $appId: still not in foreground " +
+                        "(foreground=${foregroundPackageName()})"
+                )
+            }
         }
+    }
+
+    /**
+     * Best-effort read of the package currently in the foreground.
+     * Uses dumpsys (works without relying on instrumentation UI hierarchy).
+     */
+    private fun foregroundPackageName(): String? {
+        val focus = runCatching {
+            shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'")
+        }.getOrDefault("")
+        Regex("""(?:mCurrentFocus|mFocusedApp)=.*?\s([\w.]+)/""")
+            .find(focus)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.let { return it }
+
+        val activities = runCatching {
+            shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'")
+        }.getOrDefault("")
+        return Regex("""(?:topResumedActivity|mResumedActivity):.*?\s([\w.]+)/""")
+            .find(activities)
+            ?.groupValues
+            ?.getOrNull(1)
+    }
+
+    private fun waitUntilAppInForeground(appId: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() <= deadline) {
+            if (foregroundPackageName() == appId) {
+                return true
+            }
+            Thread.sleep(200)
+        }
+        return foregroundPackageName() == appId
     }
 
     override fun stopApp(appId: String) {
